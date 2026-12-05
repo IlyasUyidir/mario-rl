@@ -23,7 +23,7 @@ def draw(frame, probs, a, x, step, ms):
     img = cv2.resize(np.ascontiguousarray(frame[:, :, ::-1]), None, fx=SCALE, fy=SCALE,
                      interpolation=cv2.INTER_NEAREST)           # RGB -> BGR, enlarged
     panel = np.full((img.shape[0], PANEL, 3), 30, np.uint8)
-    cv2.putText(panel, "CNN student (pixels only)", (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(panel, TITLE, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
     for i, name in enumerate(A_NAMES):
         y = 60 + i * 34
         color = (80, 200, 80) if i == a else (150, 150, 150)
@@ -33,9 +33,21 @@ def draw(frame, probs, a, x, step, ms):
         cv2.putText(panel, line, (10, 340 + j * 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
     return np.hstack([img, panel])
 
-net = Net()
-net.load_state_dict(torch.load(PATH, map_location="cpu"))
-net.eval()
+if PATH.endswith(".zip"):                                       # a PPO model (SB3), e.g. the pixel baseline
+    from stable_baselines3 import PPO
+    TITLE = "PPO on pixels (no teacher)"
+    model = PPO.load(PATH, device="cpu")
+    def policy(o):
+        t, _ = model.policy.obs_to_tensor(o)
+        return model.policy.get_distribution(t).distribution.probs[0]
+else:                                                         # a CNN student (.pt state dict)
+    TITLE = "CNN student (pixels only)"
+    net = Net()
+    net.load_state_dict(torch.load(PATH, map_location="cpu"))
+    net.eval()
+    def policy(o):
+        logits, _ = net(torch.from_numpy(o).permute(2, 0, 1)[None].float() / 255.0)
+        return torch.softmax(logits[0], 0)
 env = RecEnv()
 obs, _ = env.reset()
 writer, step = None, 0
@@ -43,8 +55,7 @@ while True:
     n0 = len(env.raw)
     t0 = time.perf_counter()
     with torch.no_grad():
-        logits, _ = net(torch.from_numpy(obs).permute(2, 0, 1)[None].float() / 255.0)
-        p = torch.softmax(logits[0], 0)
+        p = policy(obs).cpu()
         a = int(torch.multinomial(p, 1)) if MODE == "sample" else int(p.argmax())
     ms = (time.perf_counter() - t0) * 1000
     obs, r, done, trunc, info = env.step(a)
