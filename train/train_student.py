@@ -49,22 +49,42 @@ def predict(idx_all):
     net.train()
     return np.concatenate(a_out), np.concatenate(g_out)
 
+def loss_on(idx):                                            # same loss as training, no gradient
+    al, gl = net(batch(idx))
+    loss = F.cross_entropy(al, soft[idx].to(DEV))
+    if AUX > 0:
+        loss = loss + AUX * F.cross_entropy(gl, gy[idx].to(DEV), weight=gw)
+    return loss
+
+def val_loss():
+    net.eval()
+    tot = 0.0
+    with torch.no_grad():
+        for s in range(0, len(val_idx), 512):
+            idx = val_idx[s:s + 512]
+            tot += loss_on(idx).item() * len(idx)
+    net.train()
+    return tot / len(val_idx)
+
+history = []
 for epoch in range(EPOCHS):
     t0, tot, nb = time.time(), 0.0, 0
     perm = np.random.default_rng(SEED * 1000 + epoch).permutation(train_idx)
     for s in range(0, len(perm), BATCH):
         idx = perm[s:s + BATCH]
-        al, gl = net(batch(idx))
-        loss = F.cross_entropy(al, soft[idx].to(DEV))
-        if AUX > 0:
-            loss = loss + AUX * F.cross_entropy(gl, gy[idx].to(DEV), weight=gw)
+        loss = loss_on(idx)
         opt.zero_grad(); loss.backward(); opt.step()
         tot, nb = tot + loss.item(), nb + 1
     a_pred, g_pred = predict(val_idx)
-    print(f"epoch {epoch + 1}/{EPOCHS}  loss {tot / nb:.3f}  val button acc {np.mean(a_pred == hard[val_idx]):.3f}  "
+    vl = val_loss()
+    history.append((epoch + 1, tot / nb, vl))
+    print(f"epoch {epoch + 1}/{EPOCHS}  loss {tot / nb:.3f}  val loss {vl:.3f}  val button acc {np.mean(a_pred == hard[val_idx]):.3f}  "
           f"val grid acc {np.mean(g_pred == gy[val_idx].numpy()):.3f}  ({time.time() - t0:.0f}s)", flush=True)
 
 torch.save(net.state_dict(), f"models/{NAME}.pt")             # the last epoch (no best-on-validation picking)
+with open(f"results/loss_{NAME}.csv", "w") as f:              # train / validation loss per epoch
+    f.write("epoch,train_loss,val_loss\n")
+    f.writelines(f"{e},{tr:.4f},{va:.4f}\n" for e, tr, va in history)
 
 def confusion(true, pred, n):
     return np.bincount(true * n + pred, minlength=n * n).reshape(n, n)

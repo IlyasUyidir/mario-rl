@@ -106,4 +106,19 @@ for c, (key, names, idx, title) in enumerate([("confusion_buttons", A, [2, 3, 4,
     ax.set_ylim(0, 1.05); ax.legend(fontsize=8)
     ax.set_title(f"{title}: per-class metrics (mean ± sd over {len(js)} seeds)", fontsize=10)
 fig.tight_layout(); fig.savefig(f"{OUT}/fig_student_metrics.png", dpi=150); plt.close(fig)
+
+# 6. student: train / validation loss per epoch (results/loss_*.csv, written by train/train_student.py)
+loss_files = sorted(glob.glob("results/loss_*.csv"))
+if loss_files:
+    fig, ax = plt.subplots(figsize=(7, 4))
+    for f in loss_files:
+        d = np.genfromtxt(f, delimiter=",", names=True)
+        name = os.path.basename(f)[len("loss_"):-len(".csv")]
+        line, = ax.plot(d["epoch"], d["train_loss"], label=f"{name} train")
+        ax.plot(d["epoch"], d["val_loss"], "--", color=line.get_color(), label=f"{name} validation")
+    ax.set_xlabel("epoch"); ax.set_ylabel("loss (buttons + tile map)")
+    ax.set_title("CNN student: training and validation loss", fontsize=10)
+    ax.grid(alpha=0.3); ax.legend(fontsize=8)
+    fig.tight_layout(); fig.savefig(f"{OUT}/fig_student_loss.png", dpi=150); plt.close(fig)
+
 print("saved:", ", ".join(sorted(os.listdir(OUT))))
